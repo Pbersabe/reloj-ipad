@@ -1,0 +1,261 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Reloj y tiempo</title>
+
+<style>
+* { box-sizing: border-box; }
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    color: #fff;
+    font-family: Helvetica, Arial, sans-serif;
+}
+body {
+    display: -webkit-flex;
+    display: flex;
+    -webkit-align-items: center;
+    align-items: center;
+    -webkit-justify-content: center;
+    justify-content: center;
+    text-align: center;
+}
+#panel { width: 100%; }
+#localidad {
+    font-size: 4vw;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: #aaa;
+}
+#hora {
+    font-size: 29vw;
+    font-weight: 500;
+    letter-spacing: -0.045em;
+    line-height: 1.2;
+}
+#fecha {
+    font-size: 3.5vw;
+    color: #bbb;
+}
+#tiempo {
+    margin-top: 5vh;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-align-items: center;
+    align-items: center;
+    -webkit-justify-content: center;
+    justify-content: center;
+}
+#temperatura { font-size: 9vw; }
+#icono {
+    font-size: 6vw;
+    margin-left: 3vw;
+    color: #ddd;
+}
+#estado {
+    font-size: 3.5vw;
+    margin-left: 2vw;
+    color: #ccc;
+}
+</style>
+</head>
+
+<body>
+<div id="panel">
+    <div id="localidad">Localizando...</div>
+    <div id="hora">--:--</div>
+    <div id="fecha"></div>
+    <div id="tiempo">
+        <span id="temperatura">--°C</span>
+        <span id="icono"></span>
+        <span id="estado">Consultando...</span>
+    </div>
+</div>
+
+<script>
+var dias = [
+    "Domingo", "Lunes", "Martes", "Miércoles",
+    "Jueves", "Viernes", "Sábado"
+];
+
+var meses = [
+    "enero", "febrero", "marzo", "abril",
+    "mayo", "junio", "julio", "agosto",
+    "septiembre", "octubre", "noviembre", "diciembre"
+];
+
+function mostrar(id, valor) {
+    document.getElementById(id).textContent = valor;
+}
+
+function dosDigitos(n) {
+    return n < 10 ? "0" + n : String(n);
+}
+
+function actualizarReloj() {
+    var ahora = new Date();
+
+    mostrar("hora",
+        dosDigitos(ahora.getHours()) + ":" +
+        dosDigitos(ahora.getMinutes())
+    );
+
+    mostrar("fecha",
+        dias[ahora.getDay()] + ", " +
+        ahora.getDate() + " de " +
+        meses[ahora.getMonth()] + " de " +
+        ahora.getFullYear()
+    );
+}
+
+function consultar(url, exito, error) {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", url, true);
+    xhr.timeout = 20000;
+
+    xhr.onload = function() {
+        if (xhr.status === 200) {
+            try {
+                exito(JSON.parse(xhr.responseText));
+            } catch (e) {
+                error();
+            }
+        } else {
+            error();
+        }
+    };
+
+    xhr.onerror = error;
+    xhr.ontimeout = error;
+    xhr.send();
+}
+
+function interpretarTiempo(codigo, dia) {
+    if (codigo === 0)
+        return [dia ? "☀" : "☾",
+                dia ? "Soleado" : "Despejado"];
+
+    if (codigo === 1 || codigo === 2)
+        return ["☁", "Parcialmente nuboso"];
+
+    if (codigo === 3)
+        return ["☁", "Nublado"];
+
+    if (codigo === 45 || codigo === 48)
+        return ["≋", "Niebla"];
+
+    if (codigo >= 51 && codigo <= 57)
+        return ["☂", "Llovizna"];
+
+    if (codigo >= 61 && codigo <= 67)
+        return ["☂", "Lluvia"];
+
+    if (codigo >= 71 && codigo <= 77)
+        return ["❄", "Nieve"];
+
+    if (codigo >= 80 && codigo <= 82)
+        return ["☂", "Chubascos"];
+
+    if (codigo === 85 || codigo === 86)
+        return ["❄", "Nieve"];
+
+    if (codigo >= 95 && codigo <= 99)
+        return ["ϟ", "Tormenta"];
+
+    return ["", "Sin información"];
+}
+
+function actualizarTiempo(lat, lon) {
+    var url = "https://api.open-meteo.com/v1/forecast" +
+        "?latitude=" + lat +
+        "&longitude=" + lon +
+        "&current=temperature_2m,weather_code,is_day" +
+        "&timezone=auto";
+
+    consultar(url, function(datos) {
+        var actual = datos.current;
+
+        if (!actual ||
+            typeof actual.temperature_2m !== "number") {
+            mostrar("temperatura", "--°C");
+            mostrar("icono", "");
+            mostrar("estado", "Sin datos");
+            return;
+        }
+
+        var tiempo = interpretarTiempo(
+            actual.weather_code, actual.is_day
+        );
+
+        mostrar("temperatura",
+            Math.round(actual.temperature_2m) + "°C"
+        );
+        mostrar("icono", tiempo[0]);
+        mostrar("estado", tiempo[1]);
+
+    }, function() {
+        mostrar("temperatura", "--°C");
+        mostrar("icono", "");
+        mostrar("estado", "Sin conexión");
+    });
+}
+
+function localizar() {
+    if (!navigator.geolocation) {
+        mostrar("localidad", "Ubicación no disponible");
+        mostrar("estado", "Sin datos");
+        return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+        function(posicion) {
+            var lat = posicion.coords.latitude.toFixed(2);
+            var lon = posicion.coords.longitude.toFixed(2);
+
+            var url =
+                "https://api.bigdatacloud.net/data/" +
+                "reverse-geocode-client" +
+                "?latitude=" + lat +
+                "&longitude=" + lon +
+                "&localityLanguage=es";
+
+            consultar(url, function(datos) {
+                mostrar("localidad",
+                    datos.city || datos.locality ||
+                    "Localidad desconocida"
+                );
+            }, function() {
+                mostrar("localidad", "Ubicación desconocida");
+            });
+
+            actualizarTiempo(lat, lon);
+        },
+        function() {
+            mostrar("localidad", "Ubicación no disponible");
+            mostrar("temperatura", "--°C");
+            mostrar("icono", "");
+            mostrar("estado", "Sin datos");
+        },
+        {
+            enableHighAccuracy: false,
+            timeout: 20000,
+            maximumAge: 300000
+        }
+    );
+}
+
+actualizarReloj();
+localizar();
+
+setInterval(actualizarReloj, 1000);
+setInterval(localizar, 900000);
+</script>
+</body>
+</html>
